@@ -120,27 +120,40 @@ public final class RecentStrip {
 
     private void thumbnail(String id, String picture, ImageView into) {
         into.setTag(id);
+        load(id, picture, bitmap -> { if (id.equals(into.getTag())) into.setImageBitmap(bitmap); });
+    }
+
+    /** Loads a card picture, a web address or a kept frame, and hands it over on the main thread, nothing when it fails */
+    public static void load(String id, String picture, Consumer<Bitmap> done) {
+        load(id, new String[]{picture}, done);
+    }
+
+    /** Tries each picture in turn and keeps the first that loads, a missing one is skipped */
+    public static void load(String id, String[] pictures, Consumer<Bitmap> done) {
         Bitmap cached = thumbs.get(id);
-        if (cached != null) { into.setImageBitmap(cached); return; }
+        if (cached != null) { main.post(() -> done.accept(cached)); return; }
         loader.execute(() -> {
-            if (picture == null) return;
-            // A frame kept from the video is stored in the list itself
-            if (picture.startsWith("data:")) {
-                byte[] bytes = android.util.Base64.decode(picture.substring(picture.indexOf(',') + 1), android.util.Base64.DEFAULT);
-                Bitmap bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
-                if (bitmap == null) return;
-                thumbs.put(id, bitmap);
-                main.post(() -> { if (id.equals(into.getTag())) into.setImageBitmap(bitmap); });
-                return;
+            Bitmap bitmap = null;
+            for (String picture : pictures) {
+                if (bitmap != null) break;
+                if (picture == null) continue;
+                // A frame kept from the video is stored in the list itself
+                if (picture.startsWith("data:")) {
+                    byte[] bytes = android.util.Base64.decode(picture.substring(picture.indexOf(',') + 1), android.util.Base64.DEFAULT);
+                    bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                    continue;
+                }
+                Request request = new Request.Builder().url(picture).build();
+                try (Response response = ThumbnailsHttp.CLIENT.newCall(request).execute()) {
+                    if (response.isSuccessful() && response.body() != null) bitmap = BitmapFactory.decodeStream(response.body().byteStream());
+                } catch (Exception ignored) { }
             }
-            Request request = new Request.Builder().url(picture).build();
-            try (Response response = ThumbnailsHttp.CLIENT.newCall(request).execute()) {
-                if (!response.isSuccessful() || response.body() == null) return;
-                Bitmap bitmap = BitmapFactory.decodeStream(response.body().byteStream());
-                if (bitmap == null) return;
-                thumbs.put(id, bitmap);
-                main.post(() -> { if (id.equals(into.getTag())) into.setImageBitmap(bitmap); });
-            } catch (Exception ignored) { }
+            if (bitmap == null) return;
+            // A full size picture is cut down to what a car's media card shows
+            if (bitmap.getWidth() > 960) bitmap = Bitmap.createScaledBitmap(bitmap, 960, Math.round(bitmap.getHeight() * 960f / bitmap.getWidth()), true);
+            Bitmap loaded = bitmap;
+            thumbs.put(id, loaded);
+            main.post(() -> done.accept(loaded));
         });
     }
 

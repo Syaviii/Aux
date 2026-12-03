@@ -90,6 +90,7 @@ public final class WebTuning {
             WebViewCompat.addDocumentStartJavaScript(webView, TWITCH_WEB, Collections.singleton("https://*.twitch.tv"));
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
             WebViewCompat.addDocumentStartJavaScript(webView, PATREON_WEB, Collections.singleton("https://*.patreon.com"));
+        if (com.sya.tube.settings.TubePrefs.skipTwitchAds(webView.getContext())) addAsset(webView, "twitch-ads.js", "https://*.twitch.tv");
     }
 
     public static void applyAlwaysVisible(WebView webView) {

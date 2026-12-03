@@ -51,12 +51,23 @@
                     android:contentDescription="Search"
                     android:src="@drawable/tube_ic_search"
                     android:nextFocusLeft="@id/home_button"
-                    android:nextFocusRight="@+id/bookmark_button"
+                    android:nextFocusRight="@+id/refresh_button"
                     style="@style/CarBarButton"/>
+                <!-- Shown only while the video has chapters -->
                 <ImageButton
-                    android:id="@+id/bookmark_button"
-                    android:contentDescription="Bookmarks"
-                    android:src="@drawable/tube_ic_bookmarks"
+                    android:id="@+id/chapters_button"
+                    android:contentDescription="Chapters"
+                    android:src="@drawable/tube_ic_chapters"
+                    android:visibility="gone"
+                    android:nextFocusLeft="@id/search_youtube_button"
+                    android:nextFocusRight="@+id/refresh_button"
+                    style="@style/CarBarButton"/>
+                <!-- Shown only on Twitch pages that have chat -->
+                <ImageButton
+                    android:id="@+id/chat_button"
+                    android:contentDescription="Hide chat"
+                    android:src="@drawable/tube_ic_chat"
+                    android:visibility="gone"
                     android:nextFocusLeft="@id/search_youtube_button"
                     android:nextFocusRight="@+id/refresh_button"
                     style="@style/CarBarButton"/>
@@ -64,7 +75,7 @@
                     android:id="@+id/refresh_button"
                     android:contentDescription="Refresh page"
                     android:src="@drawable/tube_ic_refresh"
-                    android:nextFocusLeft="@id/bookmark_button"
+                    android:nextFocusLeft="@id/search_youtube_button"
                     android:nextFocusRight="@+id/native_previous_video"
                     style="@style/CarBarButton"/>
                 <ImageView
@@ -205,7 +216,7 @@
         android:layout_height="match_parent">
         <Button
             android:id="@+id/aspect_button"
-            android:nextFocusLeft="@+id/bookmark_button"
+            android:nextFocusLeft="@+id/native_video_settings"
             android:nextFocusDown="@+id/quality_button"
             android:text="contain"
             android:drawableStart="@drawable/tube_ic_aspect"

@@ -19,7 +19,11 @@ import java.util.List;
  * Each step runs only when the installed WebView supports it, older WebViews simply skip it
  */
 public final class WebWarmUp {
-    private static final String[] ORIGINS = {"https://m.youtube.com", "https://www.youtube.com", "https://i.ytimg.com", "https://yt3.ggpht.com"};
+    private static final String[] ORIGINS = {"https://m.youtube.com", "https://www.youtube.com", "https://i.ytimg.com", "https://yt3.ggpht.com",
+        "https://m.twitch.tv", "https://gql.twitch.tv", "https://usher.ttvnw.net", "https://www.patreon.com"};
+    // A page fetched ahead is kept by WebView for a few minutes, asking again sooner would only spend data
+    private static final long PREFETCH_KEEP_MS = 4 * 60_000;
+    private static final java.util.Map<String, Long> prefetched = new java.util.HashMap<>();
     private static final Executor BACKGROUND = Executors.newSingleThreadExecutor(r -> new Thread(r, "TubeWebWarmUp"));
     private static boolean started;
     private static boolean ready;
@@ -74,6 +78,36 @@ public final class WebWarmUp {
         } catch (Throwable error) {
             debug("warm failed " + error.getClass().getSimpleName());
         }
+    }
+
+    /**
+     * Fetches pages the driver is likely to open next, a tap on one then starts from WebView's prefetch cache instead of
+     * waiting on YouTube. Called from any thread, it does nothing on WebViews without prefetch
+     */
+    @android.annotation.SuppressLint("RequiresFeature")
+    @OptIn(markerClass = Profile.ExperimentalUrlPrefetch.class)
+    public static void prefetch(List<String> urls) {
+        if (urls == null || urls.isEmpty()) return;
+        new Handler(Looper.getMainLooper()).post(() -> {
+            if (!ready) return;
+            try {
+                if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) || !WebViewFeature.isFeatureSupported(WebViewFeature.PROFILE_URL_PREFETCH)) return;
+                Profile profile = ProfileStore.getInstance().getOrCreateProfile(Profile.DEFAULT_PROFILE_NAME);
+                long now = android.os.SystemClock.elapsedRealtime();
+                for (String url : urls) {
+                    if (url == null || !url.startsWith("https://m.youtube.com/watch")) continue;
+                    Long last = prefetched.get(url);
+                    if (last != null && now - last < PREFETCH_KEEP_MS) continue;
+                    prefetched.put(url, now);
+                    profile.prefetchUrlAsync(url, null, BACKGROUND, new androidx.webkit.WebViewOutcomeReceiver<Void, androidx.webkit.PrefetchException>() {
+                        @Override public void onResult(Void ignored) { debug("prefetched " + url); }
+                        @Override public void onError(androidx.webkit.PrefetchException error) { debug("prefetch failed " + error.getMessage()); }
+                    });
+                }
+            } catch (Throwable unsupported) {
+                debug("prefetch unavailable " + unsupported.getClass().getSimpleName());
+            }
+        });
     }
 
     private static void debug(String message) {

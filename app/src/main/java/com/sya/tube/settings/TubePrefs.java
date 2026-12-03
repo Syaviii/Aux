@@ -15,6 +15,7 @@ public final class TubePrefs {
     public static final String HOME_CHANNELS = "pref_home_channels";
     public static final String SKIP_SEEKS = "pref_skip_seeks";
     public static final String CONTINUE_ROW = "pref_continue_row";
+    public static final String TWITCH_ADS = "pref_twitch_ads";
     public static final float[] SPEEDS = {1f, 1.25f, 1.5f, 1.75f, 2f};
 
     /** SponsorBlock's categories in the order the settings page lists them, with what each one does by default */
@@ -63,6 +64,11 @@ public final class TubePrefs {
         return get(context).getBoolean(SKIP_SEEKS, true);
     }
 
+    /** Ad breaks Twitch stitches into live streams are left out, read when Aux's browser opens */
+    public static boolean skipTwitchAds(Context context) {
+        return get(context).getBoolean(TWITCH_ADS, true);
+    }
+
     public static boolean sponsorBlockOn(Context context) {
         return get(context).getBoolean(SPONSORBLOCK, true);
     }
@@ -80,6 +86,7 @@ public final class TubePrefs {
 
     /** One segment of the kind, as a notice names it */
     public static String segmentNoun(String category) {
+        if ("twitch_ad".equals(category)) return "Twitch ad break";
         for (String[] segment : SEGMENTS) if (segment[0].equals(category)) return segment[4];
         return "segment";
     }

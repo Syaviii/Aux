@@ -49,6 +49,9 @@ class TubeProjectionActivity : com.google.android.gms.car.c(), CarUiHost {
         sdkContext = ad(baseContext)
         ui = CarUiController(sdkContext, a(), viewLoader, null)
         super.setContentView(ui.d())
+        // Android Auto draws its search box and suggestions in day colors when the car is in day mode, a white page
+        // over Aux's dark one, so its own chrome is always given the night configuration
+        ui.a(night(baseContext.resources.configuration))
         ui.getStatusBarController().hideAppHeader()
         ui.getStatusBarController().hideConnectivityLevel()
         val content = findViewById(ui.c()) as android.view.ViewGroup
@@ -151,8 +154,11 @@ class TubeProjectionActivity : com.google.android.gms.car.c(), CarUiHost {
         super.onDestroy()
     }
     override fun onConfigurationChanged(config: Configuration) {
-        super.onConfigurationChanged(config); ui.a(config); controller.dispatchConfigurationChanged(config)
+        super.onConfigurationChanged(config); ui.a(night(config)); controller.dispatchConfigurationChanged(config)
         callbacks.toList().forEach { it.onConfigChanged() }
+    }
+    private fun night(config: Configuration) = Configuration(config).apply {
+        uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_YES
     }
     override fun onWindowFocusChanged(focused: Boolean, touchMode: Boolean) {
         super.onWindowFocusChanged(focused, touchMode)

@@ -194,6 +194,15 @@ public class VideoEnabledWebChromeClient extends WebChromeClient implements Medi
         }
     }
 
+    // Chromium's own poster is a grey square with a play mark that the car screen stretches into a giant corner of
+    // grey, a clear poster leaves the video black until its first frame, with Aux's spinner over it
+    private static android.graphics.Bitmap clearPoster;
+    @Override // android.webkit.WebChromeClient
+    public android.graphics.Bitmap getDefaultVideoPoster() {
+        if (clearPoster == null) clearPoster = android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888);
+        return clearPoster;
+    }
+
     @Override // android.webkit.WebChromeClient
     public View getVideoLoadingProgressView() {
         View view = this.loadingView;

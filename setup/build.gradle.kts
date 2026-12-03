@@ -23,8 +23,8 @@ android {
         applicationId = "dev.syavi.aux.setup"
         minSdk = 26
         targetSdk = 35
-        versionCode = 43
-        versionName = "1.1.0"
+        versionCode = 44
+        versionName = "1.2.0"
     }
     signingConfigs {
         if (releaseKey != null) create("release") {

@@ -49,6 +49,9 @@ public class MyMediaBrowserService extends MediaBrowserServiceCompat {
     // video is on the car this stays a foreground service, paused too, or a paused video could never be played again
     private boolean carForeground;
     private long carDuration;
+    // The key of what the car plays and its picture once loaded, null until then
+    private String carKey;
+    private android.graphics.Bitmap carArt;
 
     /* JADX INFO: Access modifiers changed from: private */
     public long getAvailableActions() {
@@ -111,27 +114,36 @@ public class MyMediaBrowserService extends MediaBrowserServiceCompat {
      * The car screen reports what it plays every two seconds, the media session then carries a moving position, a seek bar
      * and 10 second jumps to the phone's notification, its lock screen and the car's own media card, a null title clears them
      */
-    public static void publishCar(Context context, String title, boolean playing, long positionMs, long durationMs) {
+    public static void publishCar(Context context, String key, String title, boolean playing, long positionMs, long durationMs) {
         MyMediaBrowserService service = instance;
-        if (service != null && service.mediaSessionCompat != null) service.showCar(title, playing, positionMs, durationMs);
+        if (service != null && service.mediaSessionCompat != null) service.showCar(key, title, playing, positionMs, durationMs);
     }
 
-    private void showCar(String title, boolean playing, long positionMs, long durationMs) {
+    private void showCar(String key, String title, boolean playing, long positionMs, long durationMs) {
         if (title == null) {
             if (!carShown) return;
-            carShown = false; carTitle = null; carForeground = false;
+            carShown = false; carTitle = null; carForeground = false; carKey = null; carArt = null;
             stopForeground(true);
             NotificationManagerCompat.from(this).cancel(NOTIFICATION);
             mediaSessionCompat.setPlaybackState(new PlaybackStateCompat.Builder().setActions(getAvailableActions()).setState(PlaybackStateCompat.STATE_STOPPED, 0, 0).build());
             return;
         }
         boolean changed = !carShown || !title.equals(carTitle) || durationMs != carDuration || playing != carPlaying;
-        if (!title.equals(carTitle) || durationMs != carDuration) {
-            MediaMetadataCompat.Builder metadata = new MediaMetadataCompat.Builder().putString(MediaMetadataCompat.METADATA_KEY_TITLE, title).putString(MediaMetadataCompat.METADATA_KEY_ARTIST, "Playing on your car");
-            if (durationMs > 0) metadata.putLong(MediaMetadataCompat.METADATA_KEY_DURATION, durationMs);
-            mediaSessionCompat.setMetadata(metadata.build());
-        }
+        boolean newKey = !java.util.Objects.equals(key, carKey);
+        if (newKey) { carKey = key; carArt = null; }
+        boolean metadataChanged = newKey || !title.equals(carTitle) || durationMs != carDuration;
         carTitle = title; carDuration = durationMs; carPlaying = playing; carShown = true;
+        if (metadataChanged) setCarMetadata();
+        if (newKey && key != null) {
+            // The car's media card and the notification show the video's picture the way music apps show a cover
+            String loading = key;
+            com.sya.tube.remote.CardPicture.find(this, key, bitmap -> {
+                if (!loading.equals(carKey) || !carShown) return;
+                carArt = bitmap;
+                setCarMetadata();
+                postNotification(carTitle, carPlaying);
+            });
+        }
         mediaSessionCompat.setPlaybackState(new PlaybackStateCompat.Builder()
             .setActions(getAvailableActions() | PlaybackStateCompat.ACTION_SEEK_TO | PlaybackStateCompat.ACTION_REWIND | PlaybackStateCompat.ACTION_FAST_FORWARD)
             .addCustomAction(new PlaybackStateCompat.CustomAction.Builder(REWIND, "Back 10 seconds", R.drawable.tube_ic_replay).build())
@@ -140,6 +152,13 @@ public class MyMediaBrowserService extends MediaBrowserServiceCompat {
             .build());
         mediaSessionCompat.setActive(true);
         if (changed || !carForeground) postNotification(title, playing);
+    }
+
+    private void setCarMetadata() {
+        MediaMetadataCompat.Builder metadata = new MediaMetadataCompat.Builder().putString(MediaMetadataCompat.METADATA_KEY_TITLE, carTitle).putString(MediaMetadataCompat.METADATA_KEY_ARTIST, "Playing on your car");
+        if (carDuration > 0) metadata.putLong(MediaMetadataCompat.METADATA_KEY_DURATION, carDuration);
+        if (carArt != null) metadata.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, carArt).putBitmap(MediaMetadataCompat.METADATA_KEY_ART, carArt).putBitmap(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON, carArt);
+        mediaSessionCompat.setMetadata(metadata.build());
     }
 
     private void postNotification(String title, boolean playing) {
@@ -154,6 +173,7 @@ public class MyMediaBrowserService extends MediaBrowserServiceCompat {
             .setSmallIcon(R.drawable.ic_aux_notification)
             .setContentTitle(title)
             .setContentText("Playing on your car")
+            .setLargeIcon(carArt)
             .setContentIntent(PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOnlyAlertOnce(true)

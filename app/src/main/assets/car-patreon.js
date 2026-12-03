@@ -167,8 +167,23 @@ main.aux-feed-on > :not(#aux-feed){display:none!important}`;
         if (box && feedPage() && innerHeight + scrollY > document.documentElement.scrollHeight - innerHeight) { if (feed.failed) feed.failed = false; load(); }
     }, { passive: true });
 
+    // Patreon keeps loading spinners turning in image carousels far below the screen, and each one makes the page lay out
+    // again every frame for as long as a video plays, they pause while out of view and turn again once they scroll into view
+    const still = document.createElement('style');
+    still.textContent = '.aux-still,.aux-still *{animation-play-state:paused!important}';
+    const offscreen = new IntersectionObserver(entries => { for (const e of entries) e.target.classList.toggle('aux-still', !e.isIntersecting); });
+    const watched = new WeakSet();
+    const stillSpinners = () => {
+        if (!still.isConnected) document.head.appendChild(still);
+        for (const a of document.getAnimations()) {
+            const t = a.effect && a.effect.target;
+            const box = t && t.closest ? t.closest('svg') || t : null;
+            if (box && !watched.has(box)) { watched.add(box); offscreen.observe(box); }
+        }
+    };
+
     let queued = false;
-    const soon = () => { if (queued) return; queued = true; setTimeout(() => { queued = false; tidy(); showFeed(); }, 300); };
-    const start = () => { tidy(); showFeed(); new MutationObserver(soon).observe(document.body, { childList: true, subtree: true }); };
+    const soon = () => { if (queued) return; queued = true; setTimeout(() => { queued = false; tidy(); showFeed(); stillSpinners(); }, 300); };
+    const start = () => { tidy(); showFeed(); stillSpinners(); new MutationObserver(soon).observe(document.body, { childList: true, subtree: true }); };
     if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
 })();

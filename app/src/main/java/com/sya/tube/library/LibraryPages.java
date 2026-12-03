@@ -109,6 +109,10 @@ public final class LibraryPages {
                     String q = uri.getQueryParameter("q");
                     return text("text/html", q == null || q.trim().isEmpty() ? "" : UnifiedSearch.html(q));
                 }
+                case "search-more": {
+                    String feed = uri.getQueryParameter("s");
+                    return text("text/html", feed == null ? "" : UnifiedSearch.more(feed));
+                }
                 case "open": case "continue": return html(page(context, "Aux", "", "<div class=empty>Opening</div>"));
                 default: return html(home(context));
             }
@@ -156,13 +160,18 @@ public final class LibraryPages {
         if (!recent.isEmpty()) {
             body.append("<h2>Continue watching</h2><div class=grid>");
             int shown = 0;
+            List<String> likely = new java.util.ArrayList<>();
             for (RecentVideos.Item item : recent) {
                 if (++shown > 8) break;
+                // The first cards are the likeliest taps, their YouTube pages are fetched now so a tap starts from the cache
+                if (!onPhone && likely.size() < 2 && com.sya.tube.remote.Media.isYoutube(item.id))
+                    likely.add(com.sya.tube.remote.Media.url(item.id, RecentVideos.position(context, item.id)));
                 String source = com.sya.tube.remote.Media.serviceName(item.id);
                 card(body, BASE + "continue?id=" + Uri.encode(item.id), item.picture(),
                     item.title.isEmpty() ? source + " video" : item.title, source + " · " + clock(item.positionMs) + " of " + clock(item.durationMs), 0, item.progress());
             }
             body.append("</div>");
+            com.sya.tube.web.WebWarmUp.prefetch(likely);
         }
         body.append("</div>");
         return "<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>Aux</title><style>" + CSS + START_CSS + SEARCH_CSS + "</style>"
@@ -194,14 +203,43 @@ public final class LibraryPages {
         + ".livebadge{position:absolute;left:8px;top:8px;background:#e91916;color:#fff;font-size:12px;font-weight:700;padding:2px 6px;border-radius:4px}"
         + ".svcm{position:absolute;left:8px;bottom:8px;width:46px;height:46px;border-radius:12px;background:rgba(0,0,0,.82);display:flex;align-items:center;justify-content:center}.svcm svg{width:34px;height:34px}"
         + ".nopic svg{width:56px;height:56px}"
-        + ".wait{padding:48px 28px;text-align:center;color:#aaa;font-size:16px}";
+        + ".wait{padding:48px 28px;text-align:center;color:#aaa;font-size:16px}"
+        + ".filters{position:sticky;top:0;z-index:2;background:#0f0f0f;padding-top:8px}.filters .chip{padding:9px 16px;font-size:15px;cursor:pointer}"
+        + ".filters .chip.on{background:#f1f1f1;color:#0f0f0f}"
+        + ".wait.further{margin:12px auto 24px;width:max-content;padding:14px 28px;border-radius:26px;background:#272727;color:#f1f1f1;font-weight:500}";
 
     /** The phone has its own search field up top, the car's page carries the bar */
     private static String searchPage(String query, boolean onPhone) {
         String q = query == null ? "" : query.trim();
         String js = "<script>(function(){var box=document.getElementById('found');"
             + "fetch('" + BASE + "search-results?q='+encodeURIComponent(" + jsString(q) + ")).then(function(r){return r.text();})"
-            + ".then(function(h){box.innerHTML=h;}).catch(function(){box.innerHTML=\"<div class=empty><b>Couldn't search right now</b><br>Check the phone's connection and try again</div>\";});})();</script>";
+            + ".then(function(h){box.innerHTML=h;filters();more();}).catch(function(){box.innerHTML=\"<div class=empty><b>Couldn't search right now</b><br>Check the phone's connection and try again</div>\";});"
+            // The next chunk loads while the last rows are still a screen away, so scrolling rarely waits on it
+            + "var pick='all';"
+            + "function fits(c){var d=+c.dataset.d||0,k=c.dataset.k,s=c.dataset.s;"
+            + "if(pick==='live')return k==='live';if(pick==='short')return d>0&&d<=600&&k!=='live';"
+            + "if(pick==='all')return true;return s===pick;}"
+            + "function apply(){var shown=0;document.querySelectorAll('#feed .card').forEach(function(c){var on=fits(c);c.style.display=on?'':'none';if(on)shown++;});"
+            + "var none=document.getElementById('nomatch');if(none)none.style.display=shown||document.getElementById('more')?'none':'';return shown;}"
+            + "function filters(){document.querySelectorAll('.filters [data-f]').forEach(function(chip){chip.addEventListener('click',function(){"
+            + "document.querySelectorAll('.filters [data-f]').forEach(function(o){o.classList.toggle('on',o===chip);});"
+            + "pick=chip.dataset.f;apply();dry=0;if(resume)resume();window.scrollTo(0,document.getElementById('feed').offsetTop-140);});});"
+            + "var feed=document.getElementById('feed');if(feed)feed.insertAdjacentHTML('afterend',\"<div id=nomatch class=empty style='display:none'>Nothing here matches this filter</div>\");}"
+            // A filter that matches little would keep fetching page after page, after three chunks with nothing new
+            // for it the loading stops and waits for a tap
+            + "var dry=0,resume=null;"
+            + "function more(){var mark=document.getElementById('more'),feed=document.getElementById('feed');if(!mark||!feed)return;var busy=false;"
+            + "var watch=new IntersectionObserver(function(seen){if(!seen[0].isIntersecting||busy)return;busy=true;var before=apply();"
+            + "fetch('" + BASE + "search-more?s='+encodeURIComponent(mark.dataset.feed)).then(function(r){return r.text();}).then(function(h){"
+            + "feed.insertAdjacentHTML('beforeend',h);var after=apply();busy=false;if(!h.trim()||h.indexOf('data-end')>=0){watch.disconnect();mark.remove();resume=null;apply();return;}"
+            + "dry=pick!=='all'&&after===before?dry+1:0;"
+            + "if(dry>=3){watch.disconnect();mark.textContent='Look further';mark.classList.add('further');return;}"
+            + "watch.unobserve(mark);watch.observe(mark);}).catch(function(){busy=false;mark.textContent='More results did not load';watch.disconnect();});"
+            + "},{rootMargin:'0px 0px 900px 0px'});"
+            + "resume=function(){if(!mark.isConnected)return;mark.textContent='Loading more';mark.classList.remove('further');watch.disconnect();watch.observe(mark);};"
+            + "mark.addEventListener('click',function(){if(mark.classList.contains('further')){dry=0;resume();}});"
+            + "watch.observe(mark);}"
+            + "})();</script>";
         return "<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>" + esc(q.isEmpty() ? "Search" : q) + "</title><style>" + CSS + SEARCH_CSS + "</style>"
             + "</head><body data-tube-library=true><div class=results>" + (onPhone ? "" : searchBar(q.isEmpty() ? null : q))
             + "<div id=found>" + (q.isEmpty() ? "" : "<div class=wait>Searching</div>") + "</div></div>" + (q.isEmpty() ? "" : js) + "</body></html>";
@@ -402,7 +440,7 @@ public final class LibraryPages {
         return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;");
     }
 
-    private static String ago(long at) {
+    static String ago(long at) {
         long minutes = Math.max(0, (System.currentTimeMillis() - at) / 60_000);
         if (minutes < 60) return minutes <= 1 ? "just now" : minutes + " minutes ago";
         long hours = minutes / 60;

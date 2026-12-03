@@ -315,17 +315,17 @@ public final class MediaServers {
         List<JSONObject> siblings = new ArrayList<>();
         JSONObject picked;
         if (PLEX.equals(server.type)) {
-            JSONObject container = plexGet(context, server, "/library/metadata/" + itemId.substring(5));
+            JSONObject container = plexGet(context, server, "/library/metadata/" + itemId.substring(5) + "?includeChapters=1");
             picked = container.getJSONArray("Metadata").getJSONObject(0);
             if ("episode".equals(picked.optString("type")) && picked.has("parentRatingKey")) {
-                JSONArray items = plexGet(context, server, "/library/metadata/" + picked.optString("parentRatingKey") + "/children").optJSONArray("Metadata");
+                JSONArray items = plexGet(context, server, "/library/metadata/" + picked.optString("parentRatingKey") + "/children?includeChapters=1").optJSONArray("Metadata");
                 if (items != null) for (int i = 0; i < items.length(); i++) siblings.add(items.getJSONObject(i));
             }
         } else {
-            picked = jellyfinGet(context, server, "/Users/" + server.userId + "/Items/" + Uri.encode(itemId) + "?Fields=UserData");
+            picked = jellyfinGet(context, server, "/Users/" + server.userId + "/Items/" + Uri.encode(itemId) + "?Fields=UserData,Chapters");
             if ("Episode".equals(picked.optString("Type")) && picked.has("SeasonId")) {
                 JSONArray items = jellyfinGet(context, server, "/Users/" + server.userId + "/Items?ParentId=" + picked.optString("SeasonId")
-                    + "&SortBy=ParentIndexNumber,IndexNumber,SortName&SortOrder=Ascending&Fields=UserData").optJSONArray("Items");
+                    + "&SortBy=ParentIndexNumber,IndexNumber,SortName&SortOrder=Ascending&Fields=UserData,Chapters").optJSONArray("Items");
                 if (items != null) for (int i = 0; i < items.length(); i++) siblings.add(items.getJSONObject(i));
             }
         }
@@ -365,6 +365,7 @@ public final class MediaServers {
         b.putString("server", server.id);
         b.putString("item", id);
         b.putLong("start", entry.positionMs);
+        chapters(b, item.optJSONArray("Chapters"), "StartPositionTicks", 10_000, "Name");
         // Jellyfin 10 reads api_key, newer servers read ApiKey for converted streams, both are sent
         String key = "&api_key=" + server.token + "&ApiKey=" + server.token;
         String direct = server.url + "/Videos/" + id + "/stream?static=true&MediaSourceId=" + id + key;
@@ -395,6 +396,7 @@ public final class MediaServers {
         b.putString("item", rk);
         b.putLong("start", entry.positionMs);
         b.putLong("duration", entry.durationMs);
+        chapters(b, item.optJSONArray("Chapter"), "startTimeOffset", 1, "tag");
         String token = server.token.isEmpty() ? "" : "X-Plex-Token=" + server.token;
         String direct = server.url + part.optString("key") + (token.isEmpty() ? "" : "?" + token);
         int height = transcodeHeight(context);
@@ -406,6 +408,20 @@ public final class MediaServers {
         if (height > 0) { b.putString("uri", transcode); b.putString("mime", "application/x-mpegURL"); }
         else { b.putString("uri", direct); b.putString("fallback", transcode); }
         return b;
+    }
+
+    /** Chapter starts for the seek bar, kept only when there are at least two */
+    private static void chapters(Bundle b, JSONArray list, String startField, long perMs, String nameField) {
+        if (list == null || list.length() < 2) return;
+        long[] starts = new long[list.length()];
+        String[] names = new String[list.length()];
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject chapter = list.optJSONObject(i);
+            starts[i] = chapter == null ? 0 : chapter.optLong(startField) / perMs;
+            names[i] = chapter == null ? "" : chapter.optString(nameField);
+        }
+        b.putLongArray("chapters", starts);
+        b.putStringArray("chapterNames", names);
     }
 
     /** Proxied through the library page, a server's own address would be plain http inside an https page, and its token stays out of the page */

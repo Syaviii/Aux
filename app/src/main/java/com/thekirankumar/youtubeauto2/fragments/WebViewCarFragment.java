@@ -197,6 +197,7 @@ public class WebViewCarFragment extends CarFragment implements MainCarActivity.A
     public void onJSVideoEvent(String str) {
         debugStage("jsVideo "+str+" native="+nativePlayerActive);
         if(getContext()==null || webView==null || nativePlayerActive) return;
+        if("playing".equals(str)||"pause".equals(str)||"ended".equals(str))videoStarted();
         if("loading".equals(str)){restorePendingPlayback();maybeAutoFullscreen(true);return;}
         if("ended".equals(str)&&getContext()!=null&&com.sya.tube.remote.UpNext.size(getContext())>0&&PlaybackOwner.isContentVideo(webView)){playNextVideo();return;}
         if(!PlaybackOwner.isContentVideo(webView)) return;
@@ -296,6 +297,10 @@ public class WebViewCarFragment extends CarFragment implements MainCarActivity.A
         view.findViewById(R.id.native_play_pause).setOnClickListener(v -> remoteToggle());
         view.findViewById(R.id.native_next_video).setOnClickListener(v -> playNextVideo());
         view.findViewById(R.id.native_previous_video).setOnClickListener(v -> playPreviousVideo());
+        view.findViewById(R.id.chapters_button).setOnClickListener(v -> showChapterList());
+        view.findViewById(R.id.chat_button).setOnClickListener(v -> {
+            if(webView!=null)webView.evaluateJavascript("window.__auxToggleChat?window.__auxToggleChat():'none'",this::showChatState);
+        });
         view.findViewById(R.id.native_video_settings).setOnClickListener(v -> {
             if(com.thekirankumar.youtubeauto2.BuildConfig.DEBUG) Log.i("TubeControls","Settings clicked");
             // Over native playback the panel opens on top of the video, so audio sync can be tuned while watching
@@ -386,18 +391,12 @@ public class WebViewCarFragment extends CarFragment implements MainCarActivity.A
         // One Search button: it listens first, the keyboard button in the listening band switches to typing,
         // and the keyboard opens by itself when voice is not available
         view.findViewById(R.id.search_youtube_button).setOnClickListener(v -> {
-            if(isSearchShown){isSearchShown=false;mainCarActivity.getSearchController().hideSearchBox();return;}
+            if(isSearchShown){isSearchShown=false;if(auxSearch!=null)auxSearch.hide();mainCarActivity.getSearchController().hideSearchBox();return;}
             if(speechRecognizer!=null){stopVoiceSearch();return;}
             if(!startVoiceSearch())openTypedSearch();
         });
         view.findViewById(R.id.type_search_button).setOnClickListener(v -> { stopVoiceSearch(); openTypedSearch(); });
         view.findViewById(R.id.speech_view).setOnClickListener(v -> stopVoiceSearch());
-        ((ImageButton) view.findViewById(R.id.bookmark_button)).setOnClickListener(new View.OnClickListener() {
-            @Override // android.view.View.OnClickListener
-            public void onClick(View view2) {
-                WebViewCarFragment.this.showBookmarksScreen();
-            }
-        });
         this.toolbar = view.findViewById(R.id.toolbar);
         View viewFindViewById = view.findViewById(R.id.webview_container);
         ViewGroup viewGroup = (ViewGroup) view.findViewById(R.id.full_screen_view);
@@ -642,6 +641,7 @@ public class WebViewCarFragment extends CarFragment implements MainCarActivity.A
     /* JADX INFO: Access modifiers changed from: private */
     public void search(String str) {
         if(webView==null) return;
+        if(getContext()!=null)com.sya.tube.library.RecentSearches.add(getContext(),str);
         String url=com.thekirankumar.youtubeauto2.utils.SearchUrls.forQuery(str,searchMode);
         if(url==null) return;
         if(webView.isVideoFullscreen()) webView.exitFullScreen();
@@ -651,6 +651,7 @@ public class WebViewCarFragment extends CarFragment implements MainCarActivity.A
 
     /* JADX INFO: Access modifiers changed from: private */
     public boolean goBack() {
+        if (auxSearch != null && auxSearch.isShown()) { auxSearch.hide(); return true; }
         if (com.sya.tube.web.SignInWindows.closeTop(this.webView)) return true;
         if (exitVideoFullscreen()) return true;
         if (!this.webView.canGoBack() || !this.webView.hasFocus()) {
@@ -735,7 +736,9 @@ public class WebViewCarFragment extends CarFragment implements MainCarActivity.A
     private void showPlaybackFeedback(com.sya.tube.player.CarPlaybackRecovery.Feedback feedback) {
         playbackFeedback=feedback;
         if(getView()==null)return;
-        if(feedback==com.sya.tube.player.CarPlaybackRecovery.Feedback.NONE){
+        // Buffering shows Aux's spinner over the video, only being offline needs words
+        showBufferingSpinner(feedback==com.sya.tube.player.CarPlaybackRecovery.Feedback.BUFFERING||startingVideoKey!=null);
+        if(feedback!=com.sya.tube.player.CarPlaybackRecovery.Feedback.OFFLINE){
             if(playbackStatus!=null){((ViewGroup)playbackStatus.getParent()).removeView(playbackStatus);playbackStatus=null;}
             return;
         }
@@ -750,7 +753,54 @@ public class WebViewCarFragment extends CarFragment implements MainCarActivity.A
             place.topMargin=com.sya.tube.car.CarStyle.dp(getContext(),72);place.leftMargin=pad;place.rightMargin=pad;
             ((ViewGroup)getView()).addView(playbackStatus,place);
         }
-        playbackStatus.setText(feedback==com.sya.tube.player.CarPlaybackRecovery.Feedback.OFFLINE?"Offline - waiting for connection":"Buffering");
+        playbackStatus.setText("Offline, waiting for connection");
+    }
+
+    // The video page just opened whose video has not started yet, the spinner covers the wait from the tap to the first frame
+    private String startingVideoKey;
+    private final Runnable startingGiveUp=()->{startingVideoKey=null;showPlaybackFeedback(playbackFeedback);};
+    private void videoStarting(String key) {
+        if(key!=null&&key.equals(startingVideoKey))return;
+        startingVideoKey=key;
+        if(webView!=null){webView.removeCallbacks(startingGiveUp);if(key!=null)webView.postDelayed(startingGiveUp,30_000);}
+        showPlaybackFeedback(playbackFeedback);
+    }
+    private void videoStarted() {
+        if(startingVideoKey==null)return;
+        startingVideoKey=null;
+        if(webView!=null)webView.removeCallbacks(startingGiveUp);
+        showPlaybackFeedback(playbackFeedback);
+    }
+
+    private com.sya.tube.car.AuxSpinner bufferingSpinner;
+    /** The spinner sits on the middle of the playing video, wherever the page has put it */
+    private void showBufferingSpinner(boolean show) {
+        if(getView()==null)return;
+        if(!show){if(bufferingSpinner!=null)bufferingSpinner.setVisibility(View.GONE);return;}
+        ViewGroup root=(ViewGroup)getView();
+        int size=com.sya.tube.car.CarStyle.dp(getContext(),64);
+        if(bufferingSpinner==null){
+            bufferingSpinner=com.sya.tube.car.AuxSpinner.create(getContext());
+            root.addView(bufferingSpinner,new android.widget.FrameLayout.LayoutParams(size,size));
+        }
+        bufferingSpinner.setVisibility(View.VISIBLE);
+        bufferingSpinner.bringToFront();
+        centerSpinner(root.getWidth()/2f,root.getHeight()/2f);
+        if(isVideoFullscreenShown()||webView==null)return;
+        webView.evaluateJavascript("(()=>{let v=window.tubeActiveVideo?window.tubeActiveVideo():document.querySelector('video');if(!v)return '';"
+            +"let r=v.getBoundingClientRect();if(r.width<10||r.height<10)return '';let d=window.devicePixelRatio||1;return ((r.left+r.width/2)*d)+','+((r.top+r.height/2)*d);})()",value->{
+            if(bufferingSpinner==null||webView==null||value==null||!value.contains(","))return;
+            String[] at=value.replace("\"","").split(",");
+            try{
+                int[] web=new int[2],base=new int[2];webView.getLocationInWindow(web);root.getLocationInWindow(base);
+                centerSpinner(web[0]-base[0]+Float.parseFloat(at[0]),web[1]-base[1]+Float.parseFloat(at[1]));
+            }catch(NumberFormatException ignored){}
+        });
+    }
+    private void centerSpinner(float x,float y) {
+        if(bufferingSpinner==null)return;
+        int size=com.sya.tube.car.CarStyle.dp(getContext(),64);
+        bufferingSpinner.setTranslationX(x-size/2f);bufferingSpinner.setTranslationY(y-size/2f);
     }
 
     private long currentResumePosition() {
@@ -908,6 +958,7 @@ public class WebViewCarFragment extends CarFragment implements MainCarActivity.A
                 ||resumePauseVideoId!=null&&!resumePauseVideoId.equals(id)){
             retryWhenOnline=null;showPlaybackFeedback(com.sya.tube.player.CarPlaybackRecovery.Feedback.NONE);releaseResumePause();
         }
+        videoStarting(id);
         if(!youtube)return;
         if(id!=null && !id.equals(qualityVideoId)) {
             qualityVideoId=id;
@@ -1035,18 +1086,19 @@ public class WebViewCarFragment extends CarFragment implements MainCarActivity.A
             restorePendingPlayback();
             if(nativePlayerActive&&nativePlayerFragment!=null&&nativePlayerFragment.isMedia()){
                 boolean playing=nativePlayerFragment.playing()&&nativePlayerFragment.state()!=com.google.android.exoplayer2.Player.STATE_ENDED;
-                com.thekirankumar.youtubeauto2.service.MyMediaBrowserService.publishCar(getContext(),nativePlayerFragment.title(),playing,nativePlayerFragment.position(),nativePlayerFragment.duration());
+                com.thekirankumar.youtubeauto2.service.MyMediaBrowserService.publishCar(getContext(),null,nativePlayerFragment.title(),playing,nativePlayerFragment.position(),nativePlayerFragment.duration());
                 long now=android.os.SystemClock.elapsedRealtime();
                 observedPlaying=playing;observedAt=now;if(playing)lastPlayingAt=now;
                 updateChapterData(null);
                 return;
             }
+            updateChatButton();
             String id=remoteVideoId();
             if(id==null){
                 // Leaving a video page removes its video without a pause event, the toolbar is set back to play
                 // unless a video still plays on the new page
                 if(watchedId!=null&&webView!=null)webView.evaluateJavascript("(()=>{const v=document.querySelector('video');return !!(v&&!v.paused&&!v.ended)})()",value->{if(!"true".equals(value)&&remoteVideoId()==null)setPlaybackControls(true,false);});
-                watchedId=null;com.thekirankumar.youtubeauto2.service.MyMediaBrowserService.publishCar(getContext(),null,false,0,0);updateChapterData(null);return;}
+                watchedId=null;com.thekirankumar.youtubeauto2.service.MyMediaBrowserService.publishCar(getContext(),null,null,false,0,0);updateChapterData(null);return;}
             updateChapterData(id);
             if(nativePlayerActive&&nativePlayerFragment!=null){
                 liveVideo=false;
@@ -1090,7 +1142,7 @@ public class WebViewCarFragment extends CarFragment implements MainCarActivity.A
         // The media card and the recent list show the video's name, not the site's
         title=com.sya.tube.remote.Media.cleanTitle(id,title);
         long now=android.os.SystemClock.elapsedRealtime();
-        com.thekirankumar.youtubeauto2.service.MyMediaBrowserService.publishCar(getContext(),title,playing,pos,dur);
+        com.thekirankumar.youtubeauto2.service.MyMediaBrowserService.publishCar(getContext(),id,title,playing,pos,dur);
         observedPlaying=playing;observedAt=now;
         // The requested play state stays separate from a buffering renderer's ability to move its clock.
         if(playing)lastPlayingAt=now;
@@ -1258,14 +1310,136 @@ public class WebViewCarFragment extends CarFragment implements MainCarActivity.A
     /** Keep chapter data available to the phone remote without adding controls to the car toolbar. */
     private void updateChapterData(String id) {
         if(getView()==null)return;
-        // Only YouTube videos have chapters to look up
-        if(id!=null&&!com.sya.tube.remote.Media.isYoutube(id)){chaptersVideoId=id;pageChapters=java.util.Collections.emptyList();return;}
+        // A Twitch past broadcast has a chapter for each game it switched to
+        if(id!=null&&id.startsWith(com.sya.tube.remote.Media.TWITCH_VIDEO)){
+            if(!id.equals(chaptersVideoId)){
+                chaptersVideoId=id;pageChapters=java.util.Collections.emptyList();updateChaptersButton();
+                String vod=id.substring(com.sya.tube.remote.Media.TWITCH_VIDEO.length());
+                chapterLookup.execute(()->{var found=com.sya.tube.player.TwitchChapters.lookup(vod);if(webView!=null)webView.post(()->{if(id.equals(chaptersVideoId)){pageChapters=found;updateChaptersButton();}});});
+            }
+            return;
+        }
+        // Only YouTube videos and Twitch broadcasts have chapters to look up
+        if(id!=null&&!com.sya.tube.remote.Media.isYoutube(id)){if(!id.equals(chaptersVideoId)){chaptersVideoId=id;pageChapters=java.util.Collections.emptyList();updateChaptersButton();}return;}
         if(id!=null&&!id.equals(chaptersVideoId)&&!(nativePlayerActive&&nativePlayerFragment!=null&&!nativePlayerFragment.chapters().isEmpty())){
             chaptersVideoId=id;pageChapters=java.util.Collections.emptyList();
             String url="https://m.youtube.com/watch?v="+id;
             int quality=qualityHeight(videoQuality);
-            chapterLookup.execute(()->{var found=com.sya.tube.player.YoutubeStreams.chapters(url,quality);if(webView!=null)webView.post(()->{if(id.equals(chaptersVideoId))pageChapters=found;});});
+            chapterLookup.execute(()->{var found=com.sya.tube.player.YoutubeStreams.chapters(url,quality);if(webView!=null)webView.post(()->{if(id.equals(chaptersVideoId)){pageChapters=found;updateChaptersButton();}});});
         }
+        updateChaptersButton();
+    }
+
+    /** Twitch's chat button is there only while the page shows chat beside the stream, its icon says what a tap does */
+    private void updateChatButton() {
+        if(webView==null||getView()==null)return;
+        String key=pageKey();
+        if(key==null||!com.sya.tube.remote.Media.isTwitch(key)){showChatState("none");return;}
+        webView.evaluateJavascript("window.__auxChatState?window.__auxChatState():'none'",this::showChatState);
+    }
+    private void showChatState(String value) {
+        if(getView()==null)return;
+        ImageButton button=getView().findViewById(R.id.chat_button);
+        String state=value==null?"none":value.replace("\"","");
+        int shown="none".equals(state)?View.GONE:View.VISIBLE;
+        if(button.getVisibility()!=shown)button.setVisibility(shown);
+        boolean hidden="hidden".equals(state);
+        button.setImageResource(hidden?R.drawable.tube_ic_chat_off:R.drawable.tube_ic_chat);
+        button.setContentDescription(hidden?"Show chat":"Hide chat");
+    }
+
+    /** The toolbar's chapter button is there only while the playing video has chapters */
+    private void updateChaptersButton() {
+        if(getView()==null)return;
+        View button=getView().findViewById(R.id.chapters_button);
+        java.util.List<com.sya.tube.player.YoutubeStreams.Chapter> chapters=remoteChapters();
+        int shown=chapters.size()>1?View.VISIBLE:View.GONE;
+        if(button.getVisibility()!=shown)button.setVisibility(shown);
+        // Twitch's own seek bar gets the chapter marks too, the page keeps them through its redraws
+        String key=pageKey();
+        if(webView!=null&&!nativePlayerActive&&key!=null&&key.startsWith(com.sya.tube.remote.Media.TWITCH_VIDEO)&&chapters.size()>1){
+            StringBuilder starts=new StringBuilder("[");
+            for(var chapter:chapters)starts.append(starts.length()>1?",":"").append(chapter.startMs);
+            webView.evaluateJavascript("window.__auxSetChapters&&window.__auxSetChapters("+starts.append("]")+")",null);
+        }
+    }
+
+    /** Every chapter of the video as a row, the one playing now is marked, a tap jumps to its start */
+    private void showChapterList() {
+        java.util.List<com.sya.tube.player.YoutubeStreams.Chapter> chapters=remoteChapters();
+        if(getView()==null||chapters.size()<2)return;
+        android.content.Context context=getContext();
+        android.widget.FrameLayout overlay=getView().findViewById(R.id.overlay_container);
+        android.widget.FrameLayout scrim=new android.widget.FrameLayout(context);
+        scrim.setBackgroundColor(0xb3000000);
+        scrim.setOnClickListener(v->overlay.removeView(scrim));
+        android.widget.LinearLayout panel=new android.widget.LinearLayout(context);
+        panel.setOrientation(android.widget.LinearLayout.VERTICAL);
+        panel.setBackground(com.sya.tube.car.CarStyle.card(context));
+        int padding=com.sya.tube.car.CarStyle.dp(context,20);
+        panel.setPadding(padding,padding,padding,padding);
+        panel.setOnClickListener(v->{});
+        android.widget.LinearLayout header=new android.widget.LinearLayout(context);
+        header.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        header.addView(com.sya.tube.car.CarStyle.text(context,"Chapters",22,true),new android.widget.LinearLayout.LayoutParams(0,-2,1));
+        Button close=com.sya.tube.car.CarStyle.button(context,"Close",false);
+        close.setOnClickListener(v->overlay.removeView(scrim));
+        header.addView(close,new android.widget.LinearLayout.LayoutParams(com.sya.tube.car.CarStyle.dp(context,120),-2));
+        panel.addView(header);
+        long position=nativePlayerActive&&nativePlayerFragment!=null?nativePlayerFragment.position():Math.max(0,watchedPos);
+        int current=0;
+        for(int i=0;i<chapters.size();i++)if(chapters.get(i).startMs<=position)current=i;
+        android.widget.LinearLayout rows=new android.widget.LinearLayout(context);
+        rows.setOrientation(android.widget.LinearLayout.VERTICAL);
+        View currentRow=null;
+        float radius=com.sya.tube.car.CarStyle.dp(context,16);
+        for(int i=0;i<chapters.size();i++){
+            var chapter=chapters.get(i);
+            boolean playing=i==current;
+            android.widget.LinearLayout row=new android.widget.LinearLayout(context);
+            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            row.setFocusable(true);row.setClickable(true);
+            row.setMinimumHeight(com.sya.tube.car.CarStyle.dp(context,60));
+            row.setPadding(com.sya.tube.car.CarStyle.dp(context,16),0,com.sya.tube.car.CarStyle.dp(context,16),0);
+            int fill=playing?context.getColor(R.color.tube_surface_high):android.graphics.Color.TRANSPARENT;
+            android.graphics.drawable.StateListDrawable states=new android.graphics.drawable.StateListDrawable();
+            states.addState(new int[]{android.R.attr.state_pressed},com.sya.tube.car.CarStyle.rounded(context.getColor(R.color.tube_surface_high),radius));
+            android.graphics.drawable.GradientDrawable ring=com.sya.tube.car.CarStyle.rounded(fill,radius);
+            ring.setStroke(com.sya.tube.car.CarStyle.dp(context,3),android.graphics.Color.WHITE);
+            states.addState(new int[]{android.R.attr.state_focused},ring);
+            states.addState(new int[]{},com.sya.tube.car.CarStyle.rounded(fill,radius));
+            row.setBackground(states);
+            android.widget.TextView time=com.sya.tube.car.CarStyle.text(context,chapterClock(chapter.startMs),16,playing);
+            time.setFontFeatureSettings("tnum");
+            time.setMinWidth(com.sya.tube.car.CarStyle.dp(context,84));
+            row.addView(time);
+            String name=chapter.title==null||chapter.title.trim().isEmpty()?"Chapter "+(i+1):chapter.title.trim();
+            android.widget.TextView title=com.sya.tube.car.CarStyle.text(context,name,18,playing);
+            if(!playing)title.setTextColor(context.getColor(R.color.tube_on_surface));
+            title.setSingleLine(true);title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            row.addView(title,new android.widget.LinearLayout.LayoutParams(0,-2,1));
+            if(playing){row.addView(com.sya.tube.car.CarStyle.text(context,"Playing",14,false));currentRow=row;}
+            long start=chapter.startMs;
+            row.setOnClickListener(v->{overlay.removeView(scrim);remoteSeekTo(start);showCarNotice(name);});
+            rows.addView(row,new android.widget.LinearLayout.LayoutParams(-1,-2));
+        }
+        android.widget.ScrollView list=new android.widget.ScrollView(context);
+        list.setVerticalScrollBarEnabled(false);
+        list.addView(rows);
+        android.widget.LinearLayout.LayoutParams listSize=new android.widget.LinearLayout.LayoutParams(-1,0,1);
+        listSize.topMargin=com.sya.tube.car.CarStyle.dp(context,10);
+        panel.addView(list,listSize);
+        int width=Math.min(com.sya.tube.car.CarStyle.dp(context,640),Math.max(1,getView().getWidth()-padding*2));
+        int height=Math.max(1,getView().getHeight()-com.sya.tube.car.CarStyle.dp(context,24));
+        scrim.addView(panel,new android.widget.FrameLayout.LayoutParams(width,height,android.view.Gravity.CENTER));
+        overlay.addView(scrim,new android.widget.FrameLayout.LayoutParams(-1,-1));
+        View focus=currentRow;
+        if(focus!=null)list.post(()->{list.scrollTo(0,Math.max(0,focus.getTop()-focus.getHeight()));focus.requestFocus();});
+    }
+
+    private static String chapterClock(long ms) {
+        long s=Math.max(0,ms/1000);
+        return s>=3600?String.format(java.util.Locale.US,"%d:%02d:%02d",s/3600,s/60%60,s%60):String.format(java.util.Locale.US,"%d:%02d",s/60,s%60);
     }
 
     @Override public void remoteSeek(long deltaMs) {
@@ -1514,7 +1688,7 @@ public class WebViewCarFragment extends CarFragment implements MainCarActivity.A
         webView.pauseVideo();
         nativeVideoId=null;
         nativePlayerFragment=ExoPlayerFragment.media(queue.items,queue.index);
-        nativePlayerActive=true;
+        nativePlayerActive=true;videoStarted();
         webView.setVisibility(View.INVISIBLE);
         getView().findViewById(R.id.full_screen_view).setVisibility(View.VISIBLE);
         getChildFragmentManager().beginTransaction().add(R.id.full_screen_view,nativePlayerFragment,PLAYER_FRAGMENT_TAG).commitNowAllowingStateLoss();
@@ -1945,8 +2119,28 @@ public class WebViewCarFragment extends CarFragment implements MainCarActivity.A
         if(getView()==null)return;
         isSearchShown=true;
         searchMode=searchModeForPage();
-        carHost.getSearchController().setSearchHint(searchMode==SearchMode.ALL?"Search Aux":searchMode==SearchMode.PATREON?"Search Patreon":searchMode==SearchMode.TWITCH?"Search Twitch":"Search YouTube");
+        String hint=searchMode==SearchMode.ALL?"Search Aux":searchMode==SearchMode.PATREON?"Search Patreon":searchMode==SearchMode.TWITCH?"Search Twitch":"Search YouTube";
+        if(carHost.getCarInputController().hasCarKeyboard()&&showAuxSearch(hint))return;
+        carHost.getSearchController().setSearchHint(hint);
         carHost.getSearchController().showSearchBox();
+    }
+
+    // Aux's own search screen, Android Auto only draws the keyboard under it
+    private com.sya.tube.car.AuxSearch auxSearch;
+    private boolean showAuxSearch(String hint) {
+        if(getView()==null)return false;
+        android.widget.FrameLayout overlay=getView().findViewById(R.id.overlay_container);
+        if(auxSearch==null)auxSearch=new com.sya.tube.car.AuxSearch(overlay,carHost.getCarInputController(),new com.sya.tube.car.AuxSearch.Host(){
+            @Override public void onSearch(String query){isSearchShown=false;search(query);}
+            @Override public void onSearchClosed(){isSearchShown=false;}
+            @Override public java.util.List<String> recentSearches(){return getContext()==null?java.util.Collections.emptyList():com.sya.tube.library.RecentSearches.list(getContext());}
+            @Override public boolean listen(java.util.function.Consumer<String> heard,Runnable stopped){return startVoiceSearch(heard,stopped);}
+            @Override public void stopListening(){stopVoiceSearch();}
+        });
+        String empty=searchMode==SearchMode.ALL?"YouTube, Twitch and Patreon in one search":searchMode==SearchMode.PATREON?"Creators and posts on Patreon":searchMode==SearchMode.TWITCH?"Channels and streams on Twitch":"Videos and channels on YouTube";
+        String suggest=searchMode==SearchMode.PATREON||searchMode==SearchMode.TWITCH?null:searchMode==SearchMode.GOOGLE?GOOGLE_AUTOSUGGEST_URL_BASE:YOUTUBE_AUTOSUGGEST_URL_BASE;
+        auxSearch.show(hint,empty,suggest);
+        return true;
     }
 
     private void stopVoiceSearch() {
@@ -1958,7 +2152,10 @@ public class WebViewCarFragment extends CarFragment implements MainCarActivity.A
     }
 
     /** Starts listening, false when voice cannot be used here so the keyboard opens instead */
-    private boolean startVoiceSearch() {
+    private boolean startVoiceSearch() { return startVoiceSearch(null,null); }
+
+    /** Listens for a search, what was heard goes to heard, or is searched on the page's service when heard is null */
+    private boolean startVoiceSearch(java.util.function.Consumer<String> heard,Runnable stopped) {
         Context context=getContext();
         if(context==null||getView()==null||webView==null)return true;
         // The car screen cannot show a permission prompt, the grant happens once on the phone
@@ -1971,11 +2168,13 @@ public class WebViewCarFragment extends CarFragment implements MainCarActivity.A
             @Override public void onEnd() { }
             @Override public void onVoiceRecognitionComplete(String str) {
                 stopVoiceSearch();
+                if(heard!=null){heard.accept(str);return;}
                 searchMode=searchModeForPage();
                 search(str);
             }
             @Override public void onError(int error) {
                 stopVoiceSearch();
+                if(stopped!=null){stopped.run();showCarNotice(voiceErrorText(error));return;}
                 // Without a working microphone the search is typed instead, a missed phrase gets a hint to try again
                 if(error==SpeechRecognizer.ERROR_AUDIO||error==SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS||error==SpeechRecognizer.ERROR_CLIENT){openTypedSearch();return;}
                 showCarNotice(voiceErrorText(error));
@@ -2033,7 +2232,7 @@ public class WebViewCarFragment extends CarFragment implements MainCarActivity.A
         suggestions.cancel();
         stopCallWatch();
         stopOnlineWatch();
-        if(getContext()!=null)com.thekirankumar.youtubeauto2.service.MyMediaBrowserService.publishCar(getContext(),null,false,0,0);
+        if(getContext()!=null)com.thekirankumar.youtubeauto2.service.MyMediaBrowserService.publishCar(getContext(),null,null,false,0,0);
         VideoWebView videoWebView = this.webView;
         if (videoWebView != null) {
             videoWebView.destroy();
@@ -2533,7 +2732,7 @@ public class WebViewCarFragment extends CarFragment implements MainCarActivity.A
         // Keep the paused page ready for settings and a position-preserving return.
         webView.evaluateJavascript("(()=>{window.__auxKeep=false;window.tubeNativePlayback=true;let p=document.querySelector('#movie_player,.html5-video-player');if(p&&p.pauseVideo)p.pauseVideo();document.querySelectorAll('video').forEach(v=>v.pause());if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});})()",null);
         // Marked active first so the web fullscreen exit below keeps the exit icon and the hidden toolbar
-        nativePlayerActive=true;
+        nativePlayerActive=true;videoStarted();
         if(webView.isVideoFullscreen())webView.exitFullScreen();
         webView.setVisibility(View.INVISIBLE);
         getView().findViewById(R.id.full_screen_view).setVisibility(View.VISIBLE);

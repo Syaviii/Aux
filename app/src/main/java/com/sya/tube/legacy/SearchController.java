@@ -19,6 +19,8 @@ public final class SearchController {
     public SearchController(Context activity, com.google.android.apps.auto.sdk.SearchController projection, com.google.android.gms.car.input.InputManager inputManager) {
         this.activity=activity; this.projection=projection; this.inputManager=inputManager;
     }
+    /** Android Auto's own keyboard can type into an Aux field, so Aux can draw the search screen itself */
+    public boolean hasCarKeyboard() { return inputManager!=null; }
     public void setSearchCallback(SearchCallback callback) {
         this.callback=callback;
         if(projection!=null) projection.setSearchCallback(new com.google.android.apps.auto.sdk.SearchCallback() {

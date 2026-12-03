@@ -68,4 +68,35 @@ public class UnifiedSearchTest {
         assertEquals(65_000, UnifiedSearch.clockMs("1:05"));
         assertEquals(0, UnifiedSearch.clockMs("LIVE"));
     }
+
+    @Test public void patreonVideoPostsAreKept() {
+        assertTrue(UnifiedSearch.isPatreonVideo("video_embed"));
+        assertTrue(UnifiedSearch.isPatreonVideo("video_external_file"));
+        assertTrue(UnifiedSearch.isPatreonVideo("livestream_youtube"));
+        assertFalse(UnifiedSearch.isPatreonVideo("image_file"));
+        assertFalse(UnifiedSearch.isPatreonVideo("text_only"));
+        assertFalse(UnifiedSearch.isPatreonVideo(null));
+    }
+
+    @Test public void titlesWithTheSearchRankHigher() {
+        assertEquals(1.0, UnifiedSearch.titleMatch("Kurzgesagt reacts to black holes", "kurzgesagt black holes"), 0.001);
+        assertEquals(0.0, UnifiedSearch.titleMatch("Minecraft speedrun", "kurzgesagt"), 0.001);
+        assertTrue(UnifiedSearch.titleMatch("Black hole explained", "black holes") > 0);
+    }
+
+    @Test public void theCreatorsVideoBeatsAStrangersOne() {
+        java.util.Set<String> creators = new java.util.HashSet<>(java.util.Collections.singletonList(UnifiedSearch.norm("Kurzgesagt – In a Nutshell")));
+        UnifiedSearch.Video own = new UnifiedSearch.Video();
+        own.service = "patreon"; own.title = "Dying Is Complicated"; own.owner = "Kurzgesagt – In a Nutshell"; own.rank = 5;
+        UnifiedSearch.Video stranger = new UnifiedSearch.Video();
+        stranger.service = "twitch"; stranger.title = "live inclusiva"; stranger.owner = "randomstreamer"; stranger.rank = 5;
+        assertTrue(UnifiedSearch.relevance(own, "kurzgesagt", creators) > UnifiedSearch.relevance(stranger, "kurzgesagt", creators));
+    }
+
+    @Test public void youtubeCountsAndAgesAreRead() {
+        assertEquals(1_200_873, UnifiedSearch.viewCount("1,200,873 views"));
+        long weekAgo = System.currentTimeMillis() - 7 * 86_400_000L;
+        assertTrue(Math.abs(UnifiedSearch.agoMs("1 week ago") - weekAgo) < 5000);
+        assertEquals(0, UnifiedSearch.agoMs(""));
+    }
 }

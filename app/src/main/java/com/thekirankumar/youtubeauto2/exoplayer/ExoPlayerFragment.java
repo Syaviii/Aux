@@ -182,7 +182,8 @@ public class ExoPlayerFragment extends Fragment implements Player.Listener {
     }
     /** Chapter starts show as marks on the seek bar, the same way YouTube draws them */
     private void showChapterMarks() {
-        if(playerView==null||chapters.size()<2)return;
+        if(playerView==null)return;
+        if(chapters.size()<2){playerView.setExtraAdGroupMarkers(null,null);return;}
         long[] marks=new long[chapters.size()-1];boolean[] played=new boolean[marks.length];
         for(int i=1;i<chapters.size();i++)marks[i-1]=chapters.get(i).startMs;
         playerView.setExtraAdGroupMarkers(marks,played);
@@ -308,10 +309,18 @@ public class ExoPlayerFragment extends Fragment implements Player.Listener {
         int mode=ratio==WebViewCarFragment.AspectRatio.FILL?AspectRatioFrameLayout.RESIZE_MODE_FILL:ratio==WebViewCarFragment.AspectRatio.COVER?AspectRatioFrameLayout.RESIZE_MODE_ZOOM:AspectRatioFrameLayout.RESIZE_MODE_FIT;
         playerView.setResizeMode(mode);
     }
+    /** Media servers send each video's chapters with it, they are marked on the seek bar like YouTube's */
+    private void mediaChapters(Bundle item) {
+        long[] starts=item.getLongArray("chapters");String[] names=item.getStringArray("chapterNames");
+        java.util.List<com.sya.tube.player.YoutubeStreams.Chapter> found=new java.util.ArrayList<>();
+        for(int i=0;starts!=null&&i<starts.length;i++)found.add(new com.sya.tube.player.YoutubeStreams.Chapter(starts[i],names!=null&&i<names.length?names[i]:""));
+        chapters=found;showChapterMarks();
+    }
     private void updateTitle() {
         if(remoteVideo)return;
         if(mediaMode){
             Bundle item=currentMedia();if(item==null)return;
+            mediaChapters(item);
             title.setText(item.getString("title"));album.setText(item.getString("subtitle"));
             BroadcastFromUI.broadcastTitle(requireContext(),item.getString("title"));
             return;

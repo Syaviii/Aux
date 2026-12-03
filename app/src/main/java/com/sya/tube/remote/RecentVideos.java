@@ -93,6 +93,14 @@ public final class RecentVideos {
         save(context, items);
     }
 
+    /** The card picture for a key, its public one or a frame kept while it played, null when there is neither */
+    public static String picture(Context context, String id) {
+        String shared = Media.thumbnail(id);
+        if (shared != null || context == null || id == null) return shared;
+        for (Item item : list(context)) if (item.id.equals(id)) return item.picture();
+        return null;
+    }
+
     /** Where a video stopped, 0 when it is not on the list */
     public static long position(Context context, String id) {
         for (Item item : list(context)) if (item.id.equals(id)) return item.positionMs;

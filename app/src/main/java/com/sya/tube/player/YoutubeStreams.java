@@ -36,7 +36,7 @@ public final class YoutubeStreams {
     public static void ready() {}
     public static final class Chapter {
         public final long startMs; public final String title;
-        Chapter(long startMs,String title) { this.startMs=startMs;this.title=title; }
+        public Chapter(long startMs,String title) { this.startMs=startMs;this.title=title; }
     }
     public static final class Captions {
         public final String url,language; public final boolean automatic;

@@ -8,22 +8,16 @@
     android:layout_height="match_parent">
     <com.google.android.exoplayer2.ui.PlayerView
         app:surface_type="surface_view"
-        app:played_color="@color/tube_accent"
-        app:scrubber_color="@color/tube_accent"
-        app:buffered_color="#66FFFFFF"
-        app:unplayed_color="#33FFFFFF"
-        app:ad_marker_color="#CCFFFFFF"
-        app:played_ad_marker_color="#CCFFFFFF"
+        app:controller_layout_id="@layout/aux_player_controls"
+        app:show_buffering="never"
         android:id="@+id/exoplayer_view"
         android:layout_width="match_parent"
         android:layout_height="match_parent"/>
-    <ProgressBar
+    <com.sya.tube.car.AuxSpinner
         android:id="@+id/player_loading"
-        android:layout_width="48dp"
-        android:layout_height="48dp"
-        android:indeterminateTint="@color/tube_on_surface"
-        android:layout_centerInParent="true"
-        android:contentDescription="Loading video" />
+        android:layout_width="64dp"
+        android:layout_height="64dp"
+        android:layout_centerInParent="true" />
     <!-- A text shadow keeps the title readable on bright video without a translucent band blended over every frame -->
     <TextView
         android:textSize="22sp"

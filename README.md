@@ -12,15 +12,15 @@ Aux is free and open source, with ad blocking and SponsorBlock built in, and you
 
 ## What you can do
 
-- Search YouTube, Twitch and Patreon at once from Aux's start page
-- Watch live Twitch streams, past broadcasts and clips
+- Search YouTube, Twitch and Patreon in one list, filter the results, or search by voice
+- Watch live Twitch streams, past broadcasts and clips, with Twitch ad breaks skipped and chat hidden in one tap
 - Watch videos and podcasts from creators you support on Patreon, after signing in from your phone
 - Follow YouTube channels without signing in, or import your subscriptions from Google Takeout, NewPipe or OPML
 - Play local videos and browse your Jellyfin or Plex library, then resume where you left off
 - Skip sponsors automatically with SponsorBlock, or choose when to skip
-- Watch in fullscreen with captions, chapters, playback speed and video quality controls
+- Watch in fullscreen with captions, a chapter list, playback speed and video quality controls
 - Pick videos and queue up the next one from your phone while Aux plays on the car screen
-- Control playback from your steering wheel, notification or lock screen
+- Control playback from your steering wheel, notification or lock screen, with the video's picture on the car's media card
 - Keep audio playing while you use Maps and use data saver on mobile connections
 
 | Start page | Search |

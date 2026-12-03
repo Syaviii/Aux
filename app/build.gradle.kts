@@ -23,8 +23,8 @@ android {
         applicationId = "dev.syavi.aux"
         minSdk = 24
         targetSdk = 35
-        versionCode = 55
-        versionName = "1.1.0"
+        versionCode = 56
+        versionName = "1.2.0"
         buildConfigField("String", "UPDATE_REPO", "\"$updateRepo\"")
         buildConfigField("String", "UPDATE_API", "\"$updateApi\"")
         buildConfigField("String", "USAGE_ENDPOINT", "\"$usageEndpoint\"")

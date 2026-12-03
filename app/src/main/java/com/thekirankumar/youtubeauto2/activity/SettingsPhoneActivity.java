@@ -368,6 +368,9 @@ public class SettingsPhoneActivity extends AppCompatActivity {
                         value -> { TubePrefs.get(SettingsPhoneActivity.this).edit().putString(key, value).apply(); SponsorBlock.forget(); });
                 }
                 ui.note(page, "Ask shows a Skip button during the segment");
+                LinearLayout twitch = ui.section(page, "Twitch");
+                ui.toggle(twitch, "Skip Twitch ads", "Leave ad breaks out of live streams", TubePrefs.TWITCH_ADS, true, null);
+                ui.note(page, "Takes effect the next time Aux opens");
             }
         };
     }
